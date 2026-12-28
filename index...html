@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Archery Championship — Solo vs AI</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #0f172a;
+            touch-action: manipulation;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+            touch-action: none;
+        }
+        .glass {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+            box-shadow: 0 10px 25px -5px rgba(234, 88, 12, 0.5), inset 0 1px 0 rgba(255,255,255,0.35);
+            transition: transform 0.12s ease, filter 0.12s ease;
+        }
+        .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+        .btn-primary:active { transform: translateY(1px) scale(0.97); }
+        .btn-shoot {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            box-shadow: 0 10px 25px -5px rgba(16, 185, 129, 0.5), inset 0 1px 0 rgba(255,255,255,0.35);
+            transition: transform 0.12s ease, filter 0.12s ease;
+        }
+        .btn-shoot:hover { filter: brightness(1.08); transform: translateY(-1px); }
+        .btn-shoot:active { transform: translateY(1px) scale(0.97); }
+        .btn-secondary {
+            background: rgba(30, 41, 59, 0.88);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            transition: background 0.15s ease, transform 0.12s ease;
+        }
+        .btn-secondary:hover { background: rgba(51, 65, 85, 0.96); }
+        .btn-secondary:active { transform: scale(0.96); }
+        .dpad-btn {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #f8fafc;
+            transition: background 0.1s ease, transform 0.1s ease;
+        }
+        .dpad-btn:active {
+            background: rgba(245, 158, 11, 0.85);
+            transform: scale(0.92);
+        }
+        .score-pop {
+            animation: scorePop 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes scorePop {
+            0% { opacity: 0; transform: translate(-50%, -20%) scale(0.5); }
+            18% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+            30% { transform: translate(-50%, -50%) scale(1.0); }
+            75% { opacity: 1; transform: translate(-50%, -65%) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%, -95%) scale(0.9); }
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D WebGL Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Floating Aiming Reticle -->
+    <div id="reticle" class="pointer-events-none fixed z-10 hidden -translate-x-1/2 -translate-y-1/2">
+        <div class="relative flex items-center justify-center">
+            <div id="reticleRing" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.8)] transition-colors duration-150"></div>
+            <div id="reticleDot" class="absolute w-2 h-2 rounded-full bg-red-500 ring-2 ring-white"></div>
+            <div class="absolute w-4 h-0.5 bg-white/90 -left-2"></div>
+            <div class="absolute w-4 h-0.5 bg-white/90 -right-2"></div>
+            <div class="absolute h-4 w-0.5 bg-white/90 -top-2"></div>
+            <div class="absolute h-4 w-0.5 bg-white/90 -bottom-2"></div>
+        </div>
+        <div id="reticleBadge" class="mt-1.5 text-[10px] font-black uppercase tracking-wider text-center px-2 py-0.5 rounded-full bg-slate-900/80 text-amber-300 border border-amber-400/40 whitespace-nowrap">
+            AIMING
+        </div>
+    </div>
+
+    <!-- Floating Score Popup -->
+    <div id="scorePopup" class="pointer-events-none fixed left-1/2 top-[34%] z-20 hidden text-center">
+        <div id="scorePopupValue" class="text-5xl sm:text-6xl font-black tracking-tight text-amber-300 drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">+10</div>
+        <div id="scorePopupLabel" class="text-sm sm:text-base font-extrabold uppercase tracking-widest text-white drop-shadow">BULLSEYE!</div>
+    </div>
+
+    <!-- Active Turn Banner -->
+    <div id="turnBanner" class="pointer-events-none fixed left-1/2 top-24 sm:top-28 -translate-x-1/2 z-20 hidden">
+        <div class="glass px-6 py-2 rounded-full text-white font-bold text-sm sm:text-base shadow-xl flex items-center gap-2 border-amber-400/40">
+            <span id="turnBannerDot" class="w-3 h-3 rounded-full bg-amber-400"></span>
+            <span id="turnBannerText">Your Turn</span>
+        </div>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="pointer-events-none fixed inset-0 z-10 hidden flex-col justify-between p-3 sm:p-5">
+        <!-- Top Row: Wind Compass, Active Archer & Scoreboard -->
+        <div class="flex items-start justify-between gap-2 sm:gap-4">
+            <!-- Left: Wind Compass -->
+            <div class="glass rounded-2xl p-2.5 sm:p-3.5 text-white flex items-center gap-3 shadow-xl min-w-[140px] sm:min-w-[175px]">
+                <div class="relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900/80 border border-white/20 flex items-center justify-center shrink-0">
+                    <span class="absolute top-0.5 text-[8px] font-bold text-slate-400">N</span>
+                    <span class="absolute bottom-0.5 text-[8px] font-bold text-slate-400">S</span>
+                    <span class="absolute left-1 text-[8px] font-bold text-slate-400">W</span>
+                    <span class="absolute right-1 text-[8px] font-bold text-slate-400">E</span>
+                    <svg id="windArrowSvg" class="w-6 h-6 text-sky-400 transition-transform duration-500" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2L16.5 11H13V22H11V11H7.5L12 2Z"/>
+                    </svg>
+                </div>
+                <div class="leading-tight">
+                    <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Wind</div>
+                    <div id="windSpeedText" class="text-lg sm:text-xl font-black text-sky-300">0.0 <span class="text-xs font-semibold text-slate-300">m/s</span></div>
+                    <div id="windDescText" class="text-[10px] font-semibold text-emerald-400">Calm</div>
+                </div>
+            </div>
+
+            <!-- Center: Active Archer & Arrows Remaining -->
+            <div class="glass rounded-2xl px-4 py-2 sm:px-5 sm:py-2.5 text-white text-center shadow-xl hidden sm:block">
+                <div id="hudActiveName" class="text-sm font-extrabold text-amber-300 tracking-wide">You</div>
+                <div class="flex items-center justify-center gap-1.5 mt-1" id="hudArrowsLeft"></div>
+            </div>
+
+            <!-- Right: Scoreboard -->
+            <div class="glass rounded-2xl p-2.5 sm:p-3 text-white shadow-xl min-w-[140px] sm:min-w-[190px]">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Scoreboard</span>
+                    <button id="muteBtn" class="pointer-events-auto text-xs px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 transition" title="Toggle Sound">🔊</button>
+                </div>
+                <div id="leaderboardList" class="space-y-1 text-xs"></div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls Area: Two-Step AIM & POWER Buttons -->
+        <div class="flex flex-col items-center gap-2.5 w-full">
+            <!-- Step 1: AIM CONTROLS -->
+            <div id="aimControls" class="pointer-events-auto glass rounded-2xl p-3 sm:p-3.5 text-white shadow-2xl flex flex-wrap items-center justify-center gap-3 max-w-xl w-full">
+                <!-- Directional Fine-Tune Pad -->
+                <div class="flex items-center gap-1.5">
+                    <button id="aimLeftBtn" class="dpad-btn w-10 h-10 rounded-xl font-black text-base flex items-center justify-center" title="Aim Left (A / ←)">◀</button>
+                    <div class="flex flex-col gap-1.5">
+                        <button id="aimUpBtn" class="dpad-btn w-10 h-9 rounded-xl font-black text-sm flex items-center justify-center" title="Aim Up (W / ↑)">▲</button>
+                        <button id="aimDownBtn" class="dpad-btn w-10 h-9 rounded-xl font-black text-sm flex items-center justify-center" title="Aim Down (S / ↓)">▼</button>
+                    </div>
+                    <button id="aimRightBtn" class="dpad-btn w-10 h-10 rounded-xl font-black text-base flex items-center justify-center" title="Aim Right (D / →)">▶</button>
+                </div>
+
+                <div class="flex flex-col items-center sm:items-start text-center sm:text-left">
+                    <div class="text-[10px] uppercase tracking-wider font-bold text-amber-300">Step 1 · Aim</div>
+                    <div class="text-xs text-slate-300">Tap target or use arrows</div>
+                </div>
+
+                <button id="lockAimBtn" class="btn-primary px-5 py-3 rounded-xl text-white font-black text-sm uppercase tracking-wide shrink-0">
+                    Lock Aim
+                </button>
+            </div>
+
+            <!-- Step 2: POWER CONTROLS -->
+            <div id="powerControls" class="pointer-events-auto glass rounded-2xl p-3.5 sm:p-4 text-white shadow-2xl hidden flex-col gap-3 max-w-xl w-full">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="uppercase tracking-wider font-bold text-emerald-400">Step 2 · Set Power</span>
+                    <span class="font-black text-white">Power: <span id="powerValueText" class="text-amber-300">0%</span> <span class="text-[10px] text-emerald-300 font-semibold">(Sweet Spot: 80–90%)</span></span>
+                </div>
+
+                <!-- Oscillating Power Gauge -->
+                <div class="relative w-full h-5 rounded-full bg-slate-900/90 border border-white/25 overflow-hidden">
+                    <div class="absolute top-0 bottom-0 left-[80%] w-[10%] bg-emerald-400/25 border-x border-emerald-400/70"></div>
+                    <div id="powerBarFill" class="h-full w-0 bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400 rounded-full"></div>
+                    <div id="powerNeedle" class="absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_8px_#fff]" style="left: 0%;"></div>
+                </div>
+
+                <div class="flex items-center gap-2.5">
+                    <button id="changeAimBtn" class="btn-secondary px-4 py-3 rounded-xl text-white font-bold text-xs sm:text-sm uppercase tracking-wide shrink-0">
+                        Change Aim
+                    </button>
+                    <button id="shootBtn" class="btn-shoot flex-1 px-5 py-3 rounded-xl text-white font-black text-sm sm:text-base uppercase tracking-wide">
+                        Set Power / Shoot
+                    </button>
+                </div>
+            </div>
+
+            <!-- Menu Button Row -->
+            <div class="flex items-center justify-between w-full">
+                <div class="text-[11px] text-white/70 font-medium hidden sm:block drop-shadow">
+                    Tip: Enter / Space locks aim &amp; fires
+                </div>
+                <button id="menuBtn" class="pointer-events-auto btn-secondary text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-lg ml-auto">
+                    Menu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Menu Overlay (Solo vs AI Only) -->
+    <div id="menuOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-sm">
+        <div class="glass rounded-3xl p-6 sm:p-8 max-w-md w-full text-white shadow-2xl border-white/20">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 shadow-lg mb-3">
+                    <svg class="w-9 h-9 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <circle cx="12" cy="12" r="5"/>
+                        <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                    </svg>
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-white to-amber-300 bg-clip-text text-transparent">
+                    3D Archery
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-300 mt-1 font-medium">You vs AI Bot · 5 Arrows Each</p>
+            </div>
+
+            <!-- Your Name -->
+            <div class="mb-6">
+                <label class="block text-[11px] uppercase tracking-wider font-bold text-slate-400 mb-2">Your Name</label>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full shrink-0" style="background:#f59e0b"></span>
+                    <input id="playerNameInput" type="text" maxlength="12" value="You"
+                        class="w-full bg-slate-900/70 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white font-semibold focus:outline-none focus:border-amber-400" />
+                </div>
+            </div>
+
+            <button id="startGameBtn" class="btn-primary w-full py-3.5 rounded-2xl text-white font-black text-base tracking-wide uppercase">
+                Start Match vs AI
+            </button>
+        </div>
+    </div>
+
+    <!-- Results Overlay -->
+    <div id="podiumOverlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+        <div class="glass rounded-3xl p-6 sm:p-8 max-w-md w-full text-white shadow-2xl border-white/20 text-center">
+            <div class="text-4xl mb-2">🏆</div>
+            <h2 id="winnerTitle" class="text-2xl sm:text-3xl font-black text-amber-300 tracking-tight">Match Over</h2>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1 mb-5">Final Standings (5 Arrows)</p>
+
+            <div id="podiumList" class="space-y-2.5 mb-6 text-left"></div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button id="replayBtn" class="btn-primary py-3 rounded-xl text-white font-extrabold text-sm uppercase">Play Again</button>
+                <button id="podiumMenuBtn" class="btn-secondary py-3 rounded-xl text-white font-bold text-sm uppercase">Main Menu</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. WEB AUDIO API SYNTHESIZED SOUND ENGINE
+        // ============================================================
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+            playClick() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(760, now + 0.06);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.075);
+            }
+            playRelease() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(68, now + 0.24);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.27);
+
+                const bufferSize = this.ctx.sampleRate * 0.2;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1250, now);
+                filter.frequency.exponentialRampToValueAtTime(340, now + 0.2);
+                const nGain = this.ctx.createGain();
+                nGain.gain.setValueAtTime(0.14, now);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+                noise.connect(filter);
+                filter.connect(nGain);
+                nGain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+            playThud(isTarget = true) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(isTarget ? 145 : 85, now);
+                osc.frequency.exponentialRampToValueAtTime(35, now + 0.14);
+                gain.gain.setValueAtTime(isTarget ? 0.3 : 0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            }
+            playBullseye() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.06);
+                    gain.gain.setValueAtTime(0.11, now + i * 0.06);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.32);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.06);
+                    osc.stop(now + i * 0.06 + 0.34);
+                });
+            }
+            playFanfare() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                [392, 523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.11);
+                    gain.gain.setValueAtTime(0.12, now + i * 0.11);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.45);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.11);
+                    osc.stop(now + i * 0.11 + 0.46);
+                });
+            }
+        }
+        const sfx = new SoundFX();
+
+        // ============================================================
+        // 2. GAME CONSTANTS & STATE
+        // ============================================================
+        const MAX_ARROWS = 5;
+        const GRAVITY = -9.81;
+        const TARGET_Z = -45;
+        const TARGET_Y = 1.5;
+        const TARGET_RADIUS = 1.65;
+        const TARGET_CENTER = new THREE.Vector3(0, TARGET_Y, TARGET_Z);
+
+        // Unrestricted aim bounds covering the full target face (above and below the 10-ring)
+        const AIM_MIN_X = -3.2;
+        const AIM_MAX_X = 3.2;
+        const AIM_MIN_Y = 0.05;
+        const AIM_MAX_Y = 3.8;
+
+        const CAM_REST_POS = new THREE.Vector3(0.45, 1.65, 3.8);
+        const CAM_REST_LOOK = new THREE.Vector3(0, 1.55, TARGET_Z);
+
+        const BOW_ORIGIN = new THREE.Vector3(0.22, 1.52, 2.3);
+        const SWEET_SPOT_POWER = 0.85;
+
+        const state = {
+            phase: 'menu', // menu, aim, power, flying, impact, ai_thinking, gameover
+            players: [],
+            currentPlayerIdx: 0,
+            wind: { x: 0, z: 0, speed: 0, angleDeg: 0 },
+            aimPoint: new THREE.Vector3(0, TARGET_Y, TARGET_Z),
+            power: 0,
+            powerDir: 1,
+            activeArrow: null,
+            stuckArrows: [],
+            impactTimer: 0,
+            aiTimer: 0,
+            aiPlan: null
+        };
+
+        // ============================================================
+        // 3. THREE.JS SCENE SETUP
+        // ============================================================
+        const canvas = document.getElementById('gameCanvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0xcfe4f7, 0.0065);
+
+        const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 280);
+        camera.position.copy(CAM_REST_POS);
+        const currentLookAt = CAM_REST_LOOK.clone();
+        const cameraGoalPos = CAM_REST_POS.clone();
+        const cameraGoalLook = CAM_REST_LOOK.clone();
+        camera.lookAt(currentLookAt);
+
+        function createSkyDome() {
+            const skyCanvas = document.createElement('canvas');
+            skyCanvas.width = 16;
+            skyCanvas.height = 256;
+            const ctx = skyCanvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 256);
+            grad.addColorStop(0.0, '#1e3a8a');
+            grad.addColorStop(0.35, '#3b82f6');
+            grad.addColorStop(0.68, '#93c5fd');
+            grad.addColorStop(0.9, '#e0f2fe');
+            grad.addColorStop(1.0, '#f8fafc');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 16, 256);
+            const dome = new THREE.Mesh(
+                new THREE.SphereGeometry(220, 24, 16),
+                new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skyCanvas), side: THREE.BackSide, fog: false })
+            );
+            scene.add(dome);
+        }
+        createSkyDome();
+
+        scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.8));
+        const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+        sunLight.position.set(22, 34, 14);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = 110;
+        const sd = 35;
+        sunLight.shadow.camera.left = -sd;
+        sunLight.shadow.camera.right = sd;
+        sunLight.shadow.camera.top = sd;
+        sunLight.shadow.camera.bottom = -sd;
+        scene.add(sunLight);
+
+        function createTurfTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+            for (let i = 0; i < 8; i++) {
+                ctx.fillStyle = i % 2 === 0 ? '#3f7d20' : '#4a8f29';
+                ctx.fillRect(0, i * 64, 512, 64);
+            }
+            for (let i = 0; i < 1600; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+                ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 4);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(10, 18);
+            return tex;
+        }
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(200, 260),
+            new THREE.MeshStandardMaterial({ map: createTurfTexture(), roughness: 0.92 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.z = -50;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+        [0, -15, -30, TARGET_Z].forEach((z) => {
+            const line = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.16), lineMat);
+            line.rotation.x = -Math.PI / 2;
+            line.position.set(0, 0.015, z);
+            scene.add(line);
+        });
+
+        const mountMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
+        const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+        for (let i = 0; i < 15; i++) {
+            const r = 16 + Math.random() * 14;
+            const h = 24 + Math.random() * 26;
+            const x = -110 + i * 16 + (Math.random() - 0.5) * 6;
+            const z = -115 - Math.random() * 35;
+            const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mountMat);
+            peak.position.set(x, h / 2 - 1, z);
+            scene.add(peak);
+            const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.42, h * 0.36, 6), snowMat);
+            cap.position.set(x, h * 0.82 - 1, z);
+            scene.add(cap);
+        }
+
+        function createPineTree(x, z, scale = 1) {
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18 * scale, 0.28 * scale, 1.8 * scale, 6),
+                new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 })
+            );
+            trunk.position.y = 0.9 * scale;
+            trunk.castShadow = true;
+            g.add(trunk);
+            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e4d2b, roughness: 0.88 });
+            [{ y: 2.2, r: 1.5, h: 2.6 }, { y: 3.6, r: 1.15, h: 2.3 }, { y: 4.8, r: 0.8, h: 1.9 }].forEach((l) => {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(l.r * scale, l.h * scale, 7), foliageMat);
+                cone.position.y = l.y * scale;
+                cone.castShadow = true;
+                g.add(cone);
+            });
+            g.position.set(x, 0, z);
+            scene.add(g);
+        }
+        for (let i = 0; i < 28; i++) {
+            const side = i % 2 === 0 ? -1 : 1;
+            createPineTree(side * (12 + Math.random() * 28), -6 - Math.random() * 90, 0.85 + Math.random() * 0.8);
+        }
+
+        const clouds = [];
+        const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
+        for (let i = 0; i < 12; i++) {
+            const g = new THREE.Group();
+            const puffs = 3 + Math.floor(Math.random() * 3);
+            for (let p = 0; p < puffs; p++) {
+                const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + Math.random() * 1.8, 10, 8), cloudMat);
+                puff.position.set((p - puffs / 2) * 2.6, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 1.2);
+                puff.scale.y = 0.55;
+                g.add(puff);
+            }
+            g.position.set(-85 + Math.random() * 170, 28 + Math.random() * 16, -70 - Math.random() * 55);
+            scene.add(g);
+            clouds.push({ mesh: g, speed: 0.4 + Math.random() * 0.55 });
+        }
+
+        function createTargetTexture() {
+            const size = 512;
+            const c = document.createElement('canvas');
+            c.width = size;
+            c.height = size;
+            const ctx = c.getContext('2d');
+            const cx = size / 2;
+            const cy = size / 2;
+            ctx.fillStyle = '#d4a373';
+            ctx.fillRect(0, 0, size, size);
+            const ringColors = [
+                '#f8fafc', '#f8fafc',
+                '#1e293b', '#1e293b',
+                '#0ea5e9', '#0ea5e9',
+                '#ef4444', '#ef4444',
+                '#facc15', '#facc15'
+            ];
+            for (let i = 0; i < 10; i++) {
+                const r = (size / 2) * (1 - i * 0.1);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.fillStyle = ringColors[i];
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = i === 2 || i === 3 ? '#64748b' : '#334155';
+                ctx.stroke();
+            }
+            ctx.beginPath();
+            ctx.arc(cx, cy, (size / 2) * 0.05, 0, Math.PI * 2);
+            ctx.strokeStyle = '#713f12';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createTargetStand() {
+            const group = new THREE.Group();
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+
+            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.8, 8), woodMat);
+            leftLeg.position.set(-1.05, 1.05, 0.18);
+            leftLeg.rotation.z = -0.26;
+            leftLeg.rotation.x = -0.06;
+            leftLeg.castShadow = true;
+            group.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.8, 8), woodMat);
+            rightLeg.position.set(1.05, 1.05, 0.18);
+            rightLeg.rotation.z = 0.26;
+            rightLeg.rotation.x = -0.06;
+            rightLeg.castShadow = true;
+            group.add(rightLeg);
+
+            const backLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.0, 8), woodMat);
+            backLeg.position.set(0, 1.0, -0.95);
+            backLeg.rotation.x = 0.5;
+            backLeg.castShadow = true;
+            group.add(backLeg);
+
+            const buttress = new THREE.Mesh(
+                new THREE.CylinderGeometry(TARGET_RADIUS + 0.1, TARGET_RADIUS + 0.1, 0.42, 32),
+                new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.95 })
+            );
+            buttress.rotation.x = Math.PI / 2;
+            buttress.position.set(0, TARGET_Y, -0.21);
+            buttress.castShadow = true;
+            buttress.receiveShadow = true;
+            group.add(buttress);
+
+            const face = new THREE.Mesh(
+                new THREE.CircleGeometry(TARGET_RADIUS, 44),
+                new THREE.MeshStandardMaterial({ map: createTargetTexture(), roughness: 0.72 })
+            );
+            face.position.set(0, TARGET_Y, 0.01);
+            face.receiveShadow = true;
+            group.add(face);
+
+            group.position.set(0, 0, TARGET_Z);
+            scene.add(group);
+        }
+        createTargetStand();
+
+        const windStreaks = [];
+        const streakMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34 });
+        for (let i = 0; i < 32; i++) {
+            const streak = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 2.0 + Math.random() * 1.6), streakMat);
+            streak.position.set((Math.random() - 0.5) * 20, 0.8 + Math.random() * 5.2, -Math.random() * 48);
+            scene.add(streak);
+            windStreaks.push(streak);
+        }
+
+        const bowGroup = new THREE.Group();
+        const riser = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.024, 0.026, 0.5, 8),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.3 })
+        );
+        bowGroup.add(riser);
+
+        const limbGeo = new THREE.BoxGeometry(0.03, 0.54, 0.016);
+        const limbMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.35, roughness: 0.45 });
+        const upperLimb = new THREE.Mesh(limbGeo, limbMat);
+        upperLimb.position.set(0, 0.5, 0.06);
+        upperLimb.rotation.x = 0.22;
+        bowGroup.add(upperLimb);
+        const lowerLimb = new THREE.Mesh(limbGeo, limbMat);
+        lowerLimb.position.set(0, -0.5, 0.06);
+        lowerLimb.rotation.x = -0.22;
+        bowGroup.add(lowerLimb);
+
+        const stringGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0, 0.74, 0.14),
+            new THREE.Vector3(0, 0, 0.14),
+            new THREE.Vector3(0, -0.74, 0.14)
+        ]);
+        const bowString = new THREE.Line(stringGeo, new THREE.LineBasicMaterial({ color: 0xf8fafc }));
+        bowGroup.add(bowString);
+        bowGroup.position.copy(BOW_ORIGIN);
+        scene.add(bowGroup);
+
+        function createArrowMesh(fletchColor = 0xf59e0b) {
+            const g = new THREE.Group();
+            const shaft = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.012, 0.012, 1.15, 8),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 })
+            );
+            shaft.rotation.x = Math.PI / 2;
+            g.add(shaft);
+
+            const tip = new THREE.Mesh(
+                new THREE.ConeGeometry(0.024, 0.1, 8),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.2 })
+            );
+            tip.rotation.x = -Math.PI / 2;
+            tip.position.z = -0.6;
+            g.add(tip);
+
+            const fletchMat = new THREE.MeshBasicMaterial({ color: fletchColor, side: THREE.DoubleSide });
+            for (let i = 0; i < 3; i++) {
+                const vane = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.18), fletchMat);
+                vane.rotation.x = Math.PI / 2;
+                vane.rotation.z = (i * Math.PI * 2) / 3;
+                vane.position.set(Math.cos((i * Math.PI * 2) / 3) * 0.025, Math.sin((i * Math.PI * 2) / 3) * 0.025, 0.48);
+                g.add(vane);
+            }
+            return g;
+        }
+
+        const nockedArrow = createArrowMesh(0xf59e0b);
+        nockedArrow.position.set(0, 0, -0.28);
+        bowGroup.add(nockedArrow);
+
+        function updateBowDrawVisual(power) {
+            const pull = power * 0.36;
+            const posAttr = bowString.geometry.attributes.position;
+            posAttr.setXYZ(1, 0, 0, 0.14 + pull);
+            posAttr.needsUpdate = true;
+            nockedArrow.position.z = -0.28 + pull;
+            upperLimb.rotation.x = 0.22 + power * 0.16;
+            lowerLimb.rotation.x = -0.22 - power * 0.16;
+        }
+
+        // ============================================================
+        // 4. NON-LINEAR WIND PHYSICS & ACCURATE BALLISTIC SOLVER
+        // ============================================================
+        function getWindAcceleration(windComponent) {
+            const absW = Math.abs(windComponent);
+            const sign = Math.sign(windComponent);
+            if (absW <= 5.5) {
+                return sign * Math.pow(absW / 5.5, 1.65) * 0.65;
+            }
+            const excess = absW - 5.5;
+            return sign * (0.65 + Math.pow(excess, 1.38) * 0.48);
+        }
+
+        function randomizeWind() {
+            const angleRad = Math.random() * Math.PI * 2;
+            const speed = Number((Math.random() * 9.5).toFixed(1));
+            state.wind.x = Math.cos(angleRad) * speed;
+            state.wind.z = Math.sin(angleRad) * speed;
+            state.wind.speed = speed;
+            state.wind.angleDeg = (Math.atan2(state.wind.x, -state.wind.z) * 180) / Math.PI;
+            document.getElementById('windSpeedText').innerHTML =
+                `${speed.toFixed(1)} <span class="text-xs font-semibold text-slate-300">m/s</span>`;
+            document.getElementById('windArrowSvg').style.transform = `rotate(${state.wind.angleDeg}deg)`;
+            const desc = document.getElementById('windDescText');
+            if (speed < 2.2) {
+                desc.textContent = 'Calm';
+                desc.className = 'text-[10px] font-semibold text-emerald-400';
+            } else if (speed <= 5.5) {
+                desc.textContent = 'Moderate';
+                desc.className = 'text-[10px] font-semibold text-amber-300';
+            } else {
+                desc.textContent = 'Strong Gust';
+                desc.className = 'text-[10px] font-semibold text-rose-400';
+            }
+        }
+
+        function computeLaunchVelocity(targetPoint, power) {
+            const speedScale = power / SWEET_SPOT_POWER;
+            const flightTimeAtSweetSpot = 0.88;
+            const dx = targetPoint.x - BOW_ORIGIN.x;
+            const dy = targetPoint.y - BOW_ORIGIN.y;
+            const dz = targetPoint.z - BOW_ORIGIN.z;
+
+            const vx = dx / flightTimeAtSweetSpot;
+            const vy = (dy - 0.5 * GRAVITY * flightTimeAtSweetSpot * flightTimeAtSweetSpot) / flightTimeAtSweetSpot;
+            const vz = dz / flightTimeAtSweetSpot;
+
+            return new THREE.Vector3(vx * speedScale, vy * speedScale, vz * speedScale);
+        }
+
+        // ============================================================
+        // 5. UI & TWO-STEP AIM / POWER CONTROLS
+        // ============================================================
+        const menuOverlay = document.getElementById('menuOverlay');
+        const podiumOverlay = document.getElementById('podiumOverlay');
+        const hud = document.getElementById('hud');
+        const reticle = document.getElementById('reticle');
+        const reticleRing = document.getElementById('reticleRing');
+        const reticleBadge = document.getElementById('reticleBadge');
+        const aimControls = document.getElementById('aimControls');
+        const powerControls = document.getElementById('powerControls');
+        const powerBarFill = document.getElementById('powerBarFill');
+        const powerNeedle = document.getElementById('powerNeedle');
+        const powerValueText = document.getElementById('powerValueText');
+        const scorePopup = document.getElementById('scorePopup');
+        const turnBanner = document.getElementById('turnBanner');
+
+        const raycaster = new THREE.Raycaster();
+        const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -TARGET_Z);
+
+        function updateReticleScreenPos() {
+            const projected = state.aimPoint.clone().project(camera);
+            const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+            reticle.style.left = `${x}px`;
+            reticle.style.top = `${y}px`;
+        }
+
+        function setAimFromPointer(clientX, clientY) {
+            if (state.phase !== 'aim') return;
+            const rect = canvas.getBoundingClientRect();
+            const ndc = new THREE.Vector2(
+                ((clientX - rect.left) / rect.width) * 2 - 1,
+                -((clientY - rect.top) / rect.height) * 2 + 1
+            );
+            raycaster.setFromCamera(ndc, camera);
+            const hit = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(aimPlane, hit)) {
+                state.aimPoint.x = THREE.MathUtils.clamp(hit.x, AIM_MIN_X, AIM_MAX_X);
+                state.aimPoint.y = THREE.MathUtils.clamp(hit.y, AIM_MIN_Y, AIM_MAX_Y);
+                state.aimPoint.z = TARGET_Z;
+                updateReticleScreenPos();
+            }
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (state.phase === 'aim') {
+                e.preventDefault();
+                sfx.init();
+                setAimFromPointer(e.clientX, e.clientY);
+            }
+        });
+
+        function nudgeAim(dx, dy) {
+            if (state.phase !== 'aim') return;
+            sfx.init();
+            state.aimPoint.x = THREE.MathUtils.clamp(state.aimPoint.x + dx, AIM_MIN_X, AIM_MAX_X);
+            state.aimPoint.y = THREE.MathUtils.clamp(state.aimPoint.y + dy, AIM_MIN_Y, AIM_MAX_Y);
+            updateReticleScreenPos();
+        }
+
+        document.getElementById('aimLeftBtn').addEventListener('click', () => nudgeAim(-0.2, 0));
+        document.getElementById('aimRightBtn').addEventListener('click', () => nudgeAim(0.2, 0));
+        document.getElementById('aimUpBtn').addEventListener('click', () => nudgeAim(0, 0.2));
+        document.getElementById('aimDownBtn').addEventListener('click', () => nudgeAim(0, -0.2));
+
+        function enterPowerStep() {
+            if (state.phase !== 'aim') return;
+            sfx.init();
+            sfx.playClick();
+            state.phase = 'power';
+            state.power = 0.25;
+            state.powerDir = 1;
+            aimControls.classList.add('hidden');
+            powerControls.classList.remove('hidden');
+            powerControls.classList.add('flex');
+            reticleRing.classList.remove('border-amber-300');
+            reticleRing.classList.add('border-emerald-400');
+            reticleBadge.textContent = 'LOCKED';
+            reticleBadge.className = 'mt-1.5 text-[10px] font-black uppercase tracking-wider text-center px-2 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-400/60 whitespace-nowrap';
+        }
+
+        function returnToAimStep() {
+            if (state.phase !== 'power') return;
+            sfx.playClick();
+            state.phase = 'aim';
+            updateBowDrawVisual(0);
+            powerControls.classList.add('hidden');
+            powerControls.classList.remove('flex');
+            aimControls.classList.remove('hidden');
+            reticleRing.classList.remove('border-emerald-400');
+            reticleRing.classList.add('border-amber-300');
+            reticleBadge.textContent = 'AIMING';
+            reticleBadge.className = 'mt-1.5 text-[10px] font-black uppercase tracking-wider text-center px-2 py-0.5 rounded-full bg-slate-900/80 text-amber-300 border border-amber-400/40 whitespace-nowrap';
+        }
+
+        document.getElementById('lockAimBtn').addEventListener('click', enterPowerStep);
+        document.getElementById('changeAimBtn').addEventListener('click', returnToAimStep);
+        document.getElementById('shootBtn').addEventListener('click', () => {
+            if (state.phase === 'power') fireArrow(state.aimPoint, state.power);
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (state.phase === 'aim') {
+                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
+                    e.preventDefault();
+                }
+                if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') nudgeAim(-0.16, 0);
+                if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') nudgeAim(0.16, 0);
+                if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') nudgeAim(0, 0.16);
+                if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') nudgeAim(0, -0.16);
+                if (e.key === 'Enter' || e.key === ' ') enterPowerStep();
+            } else if (state.phase === 'power') {
+                if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault();
+                    fireArrow(state.aimPoint, state.power);
+                }
+                if (e.key === 'Escape' || e.key === 'Backspace') returnToAimStep();
+            }
+        });
+
+        document.getElementById('muteBtn').addEventListener('click', (e) => {
+            sfx.init();
+            e.target.textContent = sfx.toggleMute() ? '🔇' : '🔊';
+        });
+        document.getElementById('menuBtn').addEventListener('click', returnToMenu);
+        document.getElementById('podiumMenuBtn').addEventListener('click', returnToMenu);
+        document.getElementById('replayBtn').addEventListener('click', startMatch);
+        document.getElementById('startGameBtn').addEventListener('click', () => { sfx.init(); startMatch(); });
+
+        function returnToMenu() {
+            state.phase = 'menu';
+            hud.classList.add('hidden');
+            hud.classList.remove('flex');
+            reticle.classList.add('hidden');
+            podiumOverlay.classList.add('hidden');
+            podiumOverlay.classList.remove('flex');
+            menuOverlay.classList.remove('hidden');
+            cameraGoalPos.copy(CAM_REST_POS);
+            cameraGoalLook.copy(CAM_REST_LOOK);
+        }
+
+        function clearStuckArrows() {
+            state.stuckArrows.forEach((a) => scene.remove(a));
+            state.stuckArrows = [];
+            if (state.activeArrow) {
+                scene.remove(state.activeArrow.mesh);
+                state.activeArrow = null;
+            }
+        }
+
+        function startMatch() {
+            clearStuckArrows();
+            const nameVal = document.getElementById('playerNameInput').value.trim() || 'You';
+            state.players = [
+                { name: nameVal, color: '#f59e0b', isAI: false, scores: [], total: 0 },
+                { name: 'AI Bot', color: '#38bdf8', isAI: true, scores: [], total: 0 }
+            ];
+            state.currentPlayerIdx = 0;
+            menuOverlay.classList.add('hidden');
+            podiumOverlay.classList.add('hidden');
+            podiumOverlay.classList.remove('flex');
+            hud.classList.remove('hidden');
+            hud.classList.add('flex');
+            prepareTurn();
+        }
+
+        function updateHUD() {
+            const p = state.players[state.currentPlayerIdx];
+            if (!p) return;
+            document.getElementById('hudActiveName').textContent = p.name;
+            const arrowsLeftEl = document.getElementById('hudArrowsLeft');
+            arrowsLeftEl.innerHTML = '';
+            for (let i = 0; i < MAX_ARROWS; i++) {
+                const dot = document.createElement('span');
+                dot.className = `w-2.5 h-2.5 rounded-full ${i < MAX_ARROWS - p.scores.length ? 'bg-amber-400' : 'bg-slate-600'}`;
+                arrowsLeftEl.appendChild(dot);
+            }
+            const sorted = [...state.players].sort((a, b) => b.total - a.total);
+            document.getElementById('leaderboardList').innerHTML = sorted.map((pl) => `
+                <div class="flex items-center justify-between gap-2 px-1.5 py-0.5 rounded ${pl === p ? 'bg-white/10' : ''}">
+                    <div class="flex items-center gap-1.5 truncate">
+                        <span class="w-2 h-2 rounded-full shrink-0" style="background:${pl.color}"></span>
+                        <span class="font-semibold truncate">${pl.name}</span>
+                    </div>
+                    <div class="font-black text-amber-300 shrink-0">${pl.total} <span class="text-[10px] font-medium text-slate-400">(${pl.scores.length}/${MAX_ARROWS})</span></div>
+                </div>
+            `).join('');
+        }
+
+        function showTurnBanner(player) {
+            document.getElementById('turnBannerDot').style.background = player.color;
+            document.getElementById('turnBannerText').textContent = player.isAI ? "AI Bot's Turn" : `${player.name}'s Turn`;
+            turnBanner.classList.remove('hidden');
+            setTimeout(() => turnBanner.classList.add('hidden'), 1550);
+        }
+
+        function showScorePopup(points, label) {
+            const valEl = document.getElementById('scorePopupValue');
+            valEl.textContent = points > 0 ? `+${points}` : 'MISS';
+            valEl.className = `text-5xl sm:text-6xl font-black tracking-tight drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)] ${
+                points === 10 ? 'text-amber-300' : points >= 7 ? 'text-rose-400' : points >= 1 ? 'text-sky-300' : 'text-slate-300'
+            }`;
+            document.getElementById('scorePopupLabel').textContent = label;
+            scorePopup.classList.remove('hidden', 'score-pop');
+            void scorePopup.offsetWidth;
+            scorePopup.classList.add('score-pop');
+        }
+
+        function prepareTurn() {
+            if (state.players.every((p) => p.scores.length >= MAX_ARROWS)) {
+                showPodium();
+                return;
+            }
+            randomizeWind();
+            cameraGoalPos.copy(CAM_REST_POS);
+            cameraGoalLook.copy(CAM_REST_LOOK);
+            state.aimPoint.copy(TARGET_CENTER);
+            updateBowDrawVisual(0);
+            nockedArrow.visible = true;
+
+            const player = state.players[state.currentPlayerIdx];
+            nockedArrow.children[2].material.color.set(player.color);
+            updateHUD();
+            showTurnBanner(player);
+
+            powerControls.classList.add('hidden');
+            powerControls.classList.remove('flex');
+
+            if (player.isAI) {
+                state.phase = 'ai_thinking';
+                state.aiTimer = 1.25;
+                aimControls.classList.add('hidden');
+                reticle.classList.add('hidden');
+                const windAccelX = getWindAcceleration(state.wind.x);
+                const t = 0.88;
+                const driftX = 0.5 * windAccelX * t * t;
+                const spread = state.wind.speed <= 5.5 ? 0.35 : 0.7;
+                state.aiPlan = {
+                    target: new THREE.Vector3(
+                        -driftX + (Math.random() - 0.5) * spread,
+                        TARGET_Y + (Math.random() - 0.5) * spread,
+                        TARGET_Z
+                    ),
+                    power: SWEET_SPOT_POWER + (Math.random() - 0.5) * 0.04
+                };
+            } else {
+                state.phase = 'aim';
+                aimControls.classList.remove('hidden');
+                reticle.classList.remove('hidden');
+                reticleRing.classList.remove('border-emerald-400');
+                reticleRing.classList.add('border-amber-300');
+                reticleBadge.textContent = 'AIMING';
+                reticleBadge.className = 'mt-1.5 text-[10px] font-black uppercase tracking-wider text-center px-2 py-0.5 rounded-full bg-slate-900/80 text-amber-300 border border-amber-400/40 whitespace-nowrap';
+                updateReticleScreenPos();
+            }
+        }
+
+        function fireArrow(targetPoint, power) {
+            const player = state.players[state.currentPlayerIdx];
+            const mesh = createArrowMesh(player.color);
+            mesh.position.copy(BOW_ORIGIN);
+            scene.add(mesh);
+
+            const vel = computeLaunchVelocity(targetPoint, power);
+            state.activeArrow = { mesh, pos: BOW_ORIGIN.clone(), vel, flightTime: 0 };
+
+            nockedArrow.visible = false;
+            reticle.classList.add('hidden');
+            aimControls.classList.add('hidden');
+            powerControls.classList.add('hidden');
+            powerControls.classList.remove('flex');
+            state.phase = 'flying';
+            sfx.playRelease();
+        }
+
+        function handleImpact(hitPoint, hitTarget) {
+            let points = 0;
+            let label = 'MISS';
+            if (hitTarget) {
+                const dist = Math.hypot(hitPoint.x - TARGET_CENTER.x, hitPoint.y - TARGET_CENTER.y);
+                if (dist <= TARGET_RADIUS) {
+                    points = Math.max(1, Math.min(10, 10 - Math.floor((dist / TARGET_RADIUS) * 10)));
+                    label = points === 10 ? 'BULLSEYE!' : points >= 8 ? 'GREAT SHOT!' : points >= 5 ? 'SOLID HIT' : 'ON TARGET';
+                }
+                sfx.playThud(true);
+                if (points === 10) sfx.playBullseye();
+            } else {
+                sfx.playThud(false);
+            }
+
+            const player = state.players[state.currentPlayerIdx];
+            player.scores.push(points);
+            player.total += points;
+            updateHUD();
+            showScorePopup(points, label);
+
+            if (state.activeArrow) {
+                state.activeArrow.mesh.position.copy(hitPoint);
+                state.stuckArrows.push(state.activeArrow.mesh);
+                state.activeArrow = null;
+            }
+
+            cameraGoalPos.set(hitPoint.x * 0.45 + 0.35, Math.max(1.2, hitPoint.y + 0.15), Math.min(hitPoint.z + 6.5, -24));
+            cameraGoalLook.copy(hitPoint);
+            state.phase = 'impact';
+            state.impactTimer = 1.9;
+        }
+
+        function showPodium() {
+            state.phase = 'gameover';
+            reticle.classList.add('hidden');
+            aimControls.classList.add('hidden');
+            powerControls.classList.add('hidden');
+            powerControls.classList.remove('flex');
+            sfx.playFanfare();
+
+            const sorted = [...state.players].sort((a, b) => b.total - a.total);
+            document.getElementById('winnerTitle').textContent =
+                sorted[0].total === sorted[1].total ? "It's a Tie!" : `${sorted[0].name} Wins!`;
+            const medals = ['🥇', '🥈'];
+            document.getElementById('podiumList').innerHTML = sorted.map((p, i) => `
+                <div class="flex items-center justify-between bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5">
+                    <div class="flex items-center gap-3">
+                        <span class="text-xl">${medals[i] || ''}</span>
+                        <div>
+                            <div class="font-bold text-sm flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full" style="background:${p.color}"></span>
+                                ${p.name}
+                            </div>
+                            <div class="text-[11px] text-slate-400">Arrows: ${p.scores.join(' · ')}</div>
+                        </div>
+                    </div>
+                    <div class="text-xl font-black text-amber-300">${p.total}</div>
+                </div>
+            `).join('');
+            podiumOverlay.classList.remove('hidden');
+            podiumOverlay.classList.add('flex');
+        }
+
+        // ============================================================
+        // 6. MAIN ANIMATION LOOP
+        // ============================================================
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            clouds.forEach((c) => {
+                c.mesh.position.x += c.speed * dt;
+                if (c.mesh.position.x > 95) c.mesh.position.x = -95;
+            });
+
+            const windSpeedVis = Math.max(0.4, state.wind.speed);
+            windStreaks.forEach((s) => {
+                s.position.x += (state.wind.x * 0.72) * dt;
+                s.position.z += (state.wind.z * 0.5) * dt;
+                if (s.position.x > 12) s.position.x = -12;
+                if (s.position.x < -12) s.position.x = 12;
+                if (s.position.z > 2) s.position.z = -50;
+                if (s.position.z < -52) s.position.z = 0;
+                s.visible = state.wind.speed > 0.3;
+                s.scale.z = 0.6 + windSpeedVis * 0.09;
+            });
+
+            if (state.phase === 'aim' || state.phase === 'power') {
+                updateReticleScreenPos();
+            }
+
+            if (state.phase === 'power') {
+                state.power += state.powerDir * 0.92 * dt;
+                if (state.power >= 1) { state.power = 1; state.powerDir = -1; }
+                if (state.power <= 0.15) { state.power = 0.15; state.powerDir = 1; }
+                const pct = Math.round(state.power * 100);
+                powerBarFill.style.width = `${pct}%`;
+                powerNeedle.style.left = `${pct}%`;
+                powerValueText.textContent = `${pct}%`;
+                updateBowDrawVisual(state.power);
+            }
+
+            if (state.phase === 'ai_thinking' && state.aiPlan) {
+                state.aiTimer -= dt;
+                updateBowDrawVisual(Math.min(1, 1 - state.aiTimer / 1.25) * state.aiPlan.power);
+                if (state.aiTimer <= 0) fireArrow(state.aiPlan.target, state.aiPlan.power);
+            }
+
+            if (state.phase === 'flying' && state.activeArrow) {
+                const a = state.activeArrow;
+                const prevPos = a.pos.clone();
+                a.flightTime += dt;
+
+                const ax = getWindAcceleration(state.wind.x);
+                const az = getWindAcceleration(state.wind.z) * 0.25;
+                a.vel.x += ax * dt;
+                a.vel.y += GRAVITY * dt;
+                a.vel.z += az * dt;
+
+                a.pos.addScaledVector(a.vel, dt);
+                a.mesh.position.copy(a.pos);
+
+                if (a.vel.lengthSq() > 0.01) {
+                    a.mesh.lookAt(a.pos.clone().add(a.vel));
+                    a.mesh.rotateY(Math.PI);
+                }
+
+                cameraGoalPos.set(
+                    THREE.MathUtils.lerp(CAM_REST_POS.x, a.pos.x * 0.35 + 0.3, 0.45),
+                    Math.max(1.35, a.pos.y * 0.3 + 1.25),
+                    Math.max(a.pos.z + 6.5, -36)
+                );
+                cameraGoalLook.copy(a.pos);
+
+                if (prevPos.z > TARGET_Z && a.pos.z <= TARGET_Z) {
+                    const t = (TARGET_Z - prevPos.z) / (a.pos.z - prevPos.z);
+                    const hitPoint = new THREE.Vector3(
+                        THREE.MathUtils.lerp(prevPos.x, a.pos.x, t),
+                        THREE.MathUtils.lerp(prevPos.y, a.pos.y, t),
+                        TARGET_Z
+                    );
+                    const hitDist = Math.hypot(hitPoint.x - TARGET_CENTER.x, hitPoint.y - TARGET_CENTER.y);
+                    handleImpact(hitPoint, hitDist <= TARGET_RADIUS + 0.06);
+                } else if (a.pos.y <= 0.05 || a.flightTime > 4.5) {
+                    handleImpact(new THREE.Vector3(a.pos.x, 0.05, a.pos.z), false);
+                }
+            }
+
+            if (state.phase === 'impact') {
+                state.impactTimer -= dt;
+                if (state.impactTimer <= 0) {
+                    state.currentPlayerIdx = (state.currentPlayerIdx + 1) % state.players.length;
+                    prepareTurn();
+                }
+            }
+
+            camera.position.lerp(cameraGoalPos, 1 - Math.exp(-dt * 4.5));
+            currentLookAt.lerp(cameraGoalLook, 1 - Math.exp(-dt * 5.2));
+            camera.lookAt(currentLookAt);
+
+            renderer.render(scene, camera);
+        }
+
+        function handleResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        window.addEventListener('resize', handleResize);
+        handleResize();
+
+        window.onload = () => {
+            lastTime = performance.now();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
